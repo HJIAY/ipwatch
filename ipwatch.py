@@ -764,6 +764,7 @@ class Window:
         self.orb_anchor, self.dragged = None, False
         self.view_serial, self.drag_serial = 0, 0
         self.shape_backend, self.shaped_windows = None, set()
+        self.shape_has_input = False
         self.surface = BASE
         self.toast, self.toast_until = '', 0
         r = self.root
@@ -778,10 +779,20 @@ class Window:
         r.resizable(False, False)
         r.configure(bg=BASE)
         r.attributes('-topmost', True)
-        self.c = tk.Canvas(r, width=280, height=188, bg=BASE, highlightthickness=0)
+        self.c = tk.Canvas(r, width=56, height=56, bg=BASE, highlightthickness=0)
         self.c.pack(fill='both', expand=True)
+        # 两个原生窗口保持各自的边框和输入区域，避免反复切换后失去鼠标响应。
+        self.orb_root, self.orb_canvas = r, self.c
+        self.detail_root = tk.Toplevel(r)
+        self.detail_root.withdraw()
+        self.detail_root.geometry('280x188')
+        self.detail_root.resizable(False, False)
+        self.detail_root.configure(bg=BASE)
+        self.detail_root.attributes('-topmost', True)
+        self.detail_canvas = tk.Canvas(self.detail_root, width=280, height=188, bg=BASE, highlightthickness=0)
+        self.detail_canvas.pack(fill='both', expand=True)
         # 按钮作为 Canvas 子控件，不会被数据重绘时的 delete('all') 删除。
-        self.refresh_button = tk.Button(self.c, text='刷新', command=self.manual_refresh,
+        self.refresh_button = tk.Button(self.detail_canvas, text='刷新', command=self.manual_refresh,
                                         font=(self.sans, 9), bg='#30353d', fg='#e1e6ee',
                                         activebackground='#38444c', activeforeground='white',
                                         disabledforeground='#778292', relief='flat', bd=0,
@@ -789,7 +800,7 @@ class Window:
                                         highlightcolor=COLORS['ok'], padx=4, pady=0,
                                         cursor='hand2', takefocus=True)
         self.refresh_button.place(x=224, y=162, width=40, height=20)
-        self.collapse_button = tk.Button(self.c, text='收起圆球', command=lambda: self.set_compact(True),
+        self.collapse_button = tk.Button(self.detail_canvas, text='收起圆球', command=lambda: self.set_compact(True),
                                          font=(self.sans, 9), bg='#2d4039', fg='#b9f5d8',
                                          activebackground='#395b49', activeforeground='white',
                                          relief='flat', bd=0, highlightthickness=1,
@@ -803,8 +814,10 @@ class Window:
         except (tk.TclError, OSError):
             pass
         self.initial_position = self.restore_position()
-        r.bind('<Configure>', lambda e: self.calibrate_position() if e.widget is r else None, add='+')
-        r.bind('<Map>', lambda e: self.later(500, self.freeze_position) if e.widget is r else None, add='+')
+        for window in (self.orb_root, self.detail_root):
+            window.bind('<Configure>', lambda e: self.calibrate_position() if e.widget is self.root else None, add='+')
+            window.bind('<Escape>', lambda e: self.set_compact(True))
+            window.protocol('WM_DELETE_WINDOW', self.close)
         self.menu = tk.Menu(r, tearoff=False, bg=CARD, fg='#e1e6ee', font=(self.sans,10),
                             activebackground='#38444c', activeforeground='white')
         for label, command in (('立即刷新', self.manual_refresh), ('暂停监控', self.toggle_pause),
@@ -812,14 +825,13 @@ class Window:
             self.menu.add_command(label=label, command=command)
         self.menu.add_separator()
         self.menu.add_command(label='展开详情', command=lambda: self.set_compact(not self.compact))
-        for event in ('<Button-3>', '<Button-2>', '<Control-Button-1>'):
-            self.c.bind(event, self.popup)
-        self.c.bind('<Double-Button-1>', lambda e: self.manual_refresh() if not self.compact else None)
-        self.c.bind('<Button-1>', self.start_drag)
-        self.c.bind('<B1-Motion>', self.drag_move)
-        self.c.bind('<ButtonRelease-1>', self.release_drag)
-        r.bind('<Escape>', lambda e: self.set_compact(True))
-        r.protocol('WM_DELETE_WINDOW', self.close)
+        for canvas in (self.orb_canvas, self.detail_canvas):
+            for event in ('<Button-3>', '<Button-2>', '<Control-Button-1>'):
+                canvas.bind(event, self.popup)
+            canvas.bind('<Double-Button-1>', self.double_click)
+            canvas.bind('<Button-1>', self.start_drag)
+            canvas.bind('<B1-Motion>', self.drag_move)
+            canvas.bind('<ButtonRelease-1>', self.release_drag)
         self.poll()
         self.configure_surface()
         r.deiconify()
@@ -879,7 +891,11 @@ class Window:
                 x11.XOpenDisplay.argtypes, x11.XOpenDisplay.restype = [ct.c_char_p], ct.c_void_p
                 x11.XCloseDisplay.argtypes = [ct.c_void_p]
                 x11.XSync.argtypes = [ct.c_void_p, ct.c_int]
+                x11.XQueryTree.argtypes = [ct.c_void_p, ct.c_ulong, ct.POINTER(ct.c_ulong),
+                    ct.POINTER(ct.c_ulong), ct.POINTER(ct.POINTER(ct.c_ulong)), ct.POINTER(ct.c_uint)]
+                x11.XFree.argtypes = [ct.c_void_p]
                 ext.XShapeQueryExtension.argtypes = [ct.c_void_p, ct.POINTER(ct.c_int), ct.POINTER(ct.c_int)]
+                ext.XShapeQueryVersion.argtypes = [ct.c_void_p, ct.POINTER(ct.c_int), ct.POINTER(ct.c_int)]
                 ext.XShapeCombineRectangles.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_int, ct.c_int,
                     ct.c_int, ct.POINTER(Rectangle), ct.c_int, ct.c_int, ct.c_int]
                 ext.XShapeCombineMask.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_int, ct.c_int,
@@ -893,11 +909,23 @@ class Window:
                     x11.XCloseDisplay(display)
                     self.shape_backend = False
                     return
+                major, minor = ct.c_int(), ct.c_int()
+                if ext.XShapeQueryVersion(display, ct.byref(major), ct.byref(minor)):
+                    self.shape_has_input = (major.value, minor.value) >= (1, 1)
                 self.shape_backend = x11, ext, display, Rectangle
             x11, ext, display, Rectangle = self.shape_backend
             if compact:
                 self.root.update_idletasks()
-                windows = {self.root.winfo_id(), int(str(self.root.tk.call('wm', 'frame', self.root._w)), 0)}
+                window = self.root.winfo_id()
+                windows = {window}
+                # 无边框模式下 wm frame 可能仍返回客户区；需要找到 Tk 自己的外层窗口。
+                screen, parent, count = ct.c_ulong(), ct.c_ulong(), ct.c_uint()
+                children = ct.POINTER(ct.c_ulong)()
+                if x11.XQueryTree(display, window, ct.byref(screen), ct.byref(parent), ct.byref(children), ct.byref(count)):
+                    if parent.value and parent.value != screen.value:
+                        windows.add(parent.value)
+                    if children:
+                        x11.XFree(children)
                 rows = []
                 for y in range(2, 54):
                     half = int((26 ** 2 - (y + .5 - 28) ** 2) ** .5)
@@ -906,11 +934,15 @@ class Window:
                 for window in windows:
                     if window:
                         ext.XShapeCombineRectangles(display, window, 0, 0, 0, rectangles, len(rows), 0, 0)
+                        if self.shape_has_input:
+                            ext.XShapeCombineRectangles(display, window, 2, 0, 0, rectangles, len(rows), 0, 0)
                         self.shaped_windows.add(window)
             else:
                 # 在撤掉无边框前恢复默认形状，避免详情卡片仍被圆形区域裁掉。
                 for window in self.shaped_windows:
                     ext.XShapeCombineMask(display, window, 0, 0, 0, 0, 0)
+                    if self.shape_has_input:
+                        ext.XShapeCombineMask(display, window, 2, 0, 0, 0, 0)
                 self.shaped_windows.clear()
             x11.XSync(display, False)
         except (OSError, AttributeError, ValueError, self.tk.TclError):
@@ -922,11 +954,14 @@ class Window:
             return
         self.freeze_position()
         position = self.cancel_animation()
-        self.shape_window(False)
+        self.drag, self.dragged = None, False
+        self.root.withdraw()
         if compact:
             position = self.orb_anchor or position
+            self.root, self.c = self.orb_root, self.orb_canvas
         else:
             self.orb_anchor = position
+            self.root, self.c = self.detail_root, self.detail_canvas
         self.compact = compact
         w, h = (56, 56) if compact else (280, 188)
         r = self.root
@@ -935,26 +970,22 @@ class Window:
         x = max(left, min(position[0], right - w - 8))
         y = max(top, min(position[1], bottom - h - (8 if compact else 40)))
         self.frame_offset, self.initial_position = (0, 0), (x, y)
-        r.withdraw()
-        r.overrideredirect(compact)
         r.geometry('{}x{}+{}+{}'.format(w, h, x, y))
         self.configure_surface()
         self.draw(self.last or self.monitor.snapshot())
         r.deiconify()
         r.attributes('-topmost', True)
         r.update_idletasks()
-        self.shape_window(compact)
         if not compact:
             r.focus_set()  # 用户主动展开后，Esc 可以直接返回圆球。
         self.view_serial += 1
         serial, gesture = self.view_serial, self.drag_serial
         def settle():
-            # 部分窗口管理器会延迟回写旧位置；仅校准本次切换，不能覆盖用户拖动。
+            # 只校准当前窗口；旧视图的回调不得影响新视图或用户拖动。
             if serial != self.view_serial:
                 return
             target = self.origin if gesture != self.drag_serial and self.origin else (x, y)
             self.initial_position = target
-            r.geometry('{}x{}+{}+{}'.format(w, h, *target))
             r.update_idletasks()
             self.calibrate_position()
             if not compact:
@@ -1018,10 +1049,12 @@ class Window:
     def open_log(self):
         # 使用应用内只读查看器，既不调用浏览器，也不依赖外部编辑器。
         if self.log_window is not None and self.log_window.winfo_exists():
+            self.log_window.transient(self.root)
+            self.log_window.deiconify()
             self.log_window.lift()
             return
         tk = self.tk
-        viewer = self.log_window = tk.Toplevel(self.root)
+        viewer = self.log_window = tk.Toplevel(self.orb_root)
         viewer.title('ipwatch · 状态日志')
         viewer.configure(bg=BASE)
         viewer.transient(self.root)
@@ -1069,10 +1102,17 @@ class Window:
                 self.orb_anchor = self.origin
 
     def start_drag(self, event):
+        self.cancel_animation()  # 抖动停止后，以当前窗口位置开始新的手势。
         self.freeze_position()
         self.drag_serial += 1
         self.dragged = False
         self.drag = (event.x_root, event.y_root, *self.position())
+
+    def double_click(self, event):
+        # Tk 的双击绑定会替代普通按下绑定；每次按下都必须重新建立拖动起点。
+        self.start_drag(event)
+        if not self.compact and event.y > 36:
+            self.manual_refresh()
 
     def release_drag(self, event):
         # 小于阈值才视为单击；拖动和右键不会意外展开详情。
@@ -1296,7 +1336,7 @@ class Window:
         self.jobs.clear()
         self.monitor.close()
         save_position(position)
-        self.root.destroy()
+        self.orb_root.destroy()  # 详情与日志是其子窗口，一并销毁。
         if self.shape_backend:
             x11, _, display, _ = self.shape_backend
             x11.XCloseDisplay(display)

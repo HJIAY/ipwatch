@@ -1,0 +1,42 @@
+{
+  "large_button_visible_and_pointer_events_collapse": true,
+  "header_click_returns_to_orb": true,
+  "escape_returns_after_click_to_expand": true,
+  "eight_pointer_open_close_cycles_without_stacking": true,
+  "collapse_works_while_paused": true,
+  "detail_body_double_click_still_refreshes": true,
+  "collapse_during_alarm_cancels_animation": true,
+  "log_viewer_reopens_from_either_view": true,
+  "date": "2026-12-12",
+  "platform": "Linux / native Tk / simulated input events and monitoring data",
+  "network_and_monitor_unchanged": true,
+  "external_requests": 0,
+  "proxy_modified": false,
+  "callbacks_after_close": 0,
+  "source_sha256": "e4a6797d1748d7951f93517bdc4236a3f409298bea4dc64cb374508e6c24f10e",
+  "total_unit_tests_passed": 36,
+  "new_pointer_regressions": 3,
+  "native_windows_keep_identity": true,
+  "reshape_during_view_switch": false,
+  "client_and_wrapper_input_regions_checked": true,
+  "fast_double_press_comparison": {
+    "before": {
+      "double_press_arms_drag": false,
+      "drag_delta": [
+        0,
+        0
+      ],
+      "still_compact": true
+    },
+    "after": {
+      "double_press_arms_drag": true,
+      "drag_delta": [
+        30,
+        15
+      ],
+      "still_compact": true
+    }
+  },
+  "system_pointer_injection_verified": false,
+  "system_pointer_injection_note": "XTest input was not reliably delivered in this desktop environment; not counted as a passed end-to-end system mouse test."
+}

@@ -1,0 +1,18 @@
+{
+  "source_right_edge": 136,
+  "latency_left_edge": 194,
+  "latency_right_edge": 264,
+  "response_ms": 642,
+  "fallback_success_ms": 285,
+  "failed_placeholder": true,
+  "old_value_marked": true,
+  "invalid_values_rejected": true,
+  "requests_and_monitor_code_unchanged": true,
+  "mode_warning_preserved": true,
+  "refresh_button_works": true,
+  "callbacks_after_close": 0,
+  "network_requests": "none; existing timing data simulated",
+  "proxy_modified": false,
+  "date": "2026-12-12",
+  "source_sha256": "14d1fbcfa0dfa9a7f3cd2d1795085e5195117f57c425d565860175dac4f7aaca"
+}

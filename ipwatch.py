@@ -428,6 +428,19 @@ def data_stale(data, interval, now=None):
     return last is not None and (time.monotonic() if now is None else now) - last >= max(30, interval * 3)
 
 
+def response_time_text(data):
+    """复用现有成功 IP 请求耗时；不新增探测，不把旧值或失败当成当前速度。"""
+    if data.get('ip_ok'):
+        for attempt in reversed(data.get('attempts', [])):
+            elapsed = attempt.get('elapsed')
+            if (attempt.get('source') == data.get('source') and not attempt.get('error')
+                    and type(elapsed) in (int, float) and 0 <= elapsed <= 86400):
+                value = '<1 ms' if elapsed < .001 else '{} ms'.format(round(elapsed * 1000))
+                prefix = '上次' if data.get('paused') or data.get('stale') else '响应'
+                return '{} {}'.format(prefix, value)
+    return '响应 --'
+
+
 def fetch_exit(port, cancelled=lambda: False):
     """记录每个实际尝试源的耗时、失败原因；成功立即停止兜底。"""
     attempts = []
@@ -1061,9 +1074,12 @@ class Window:
         c.create_text(44,57,text=text,anchor='w',fill=color,font=(family,size,'bold'))
         c.create_text(17,89,text=detail,anchor='w',fill='#e1e6ee',font=(self.sans,10),width=246)
         hint_font = self.font.Font(root=self.root, family=self.sans, size=9)
-        while hint_font.measure(hint) > 246 and len(hint) > 3:
+        response_text = response_time_text(d)
+        hint_width = max(40, 236 - hint_font.measure(response_text))
+        while hint_font.measure(hint) > hint_width and len(hint) > 3:
             hint = hint[:-2] + '…'
         c.create_text(17,108,text=hint,anchor='w',fill=COLORS['ok'] if d.get('toast') else '#a4adbb',font=(self.sans,9))
+        c.create_text(263,108,text=response_text,anchor='e',fill='#c3cedd',font=(self.sans,9),tags='response-time')
         c.create_line(16,120,264,120,fill='#373b43')
         pace = 'PAUSED' if d['paused'] else 'retry {}s'.format(d['retry_seconds']) if d.get('retry_seconds', 0) else '{:g}s'.format(args.ip_interval)
         c.create_text(17,134,text='{} {} | SYS {} | TUN {} | {}'.format(args.proxy_port,

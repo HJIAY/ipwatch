@@ -1,0 +1,18 @@
+{
+  "timeout_fallback": {
+    "error_source": "ip-api.com",
+    "success_source": "icanhazip.com",
+    "state": "unlocated",
+    "response_ms": 876
+  },
+  "rate_limit_attribution_correct": true,
+  "failed_chain_still_unknown": true,
+  "ip_timestamp_label_explicit": true,
+  "network_and_monitor_logic_unchanged": true,
+  "proxy_modified": false,
+  "extra_requests": 0,
+  "callbacks_after_close": 0,
+  "date": "2026-12-12",
+  "method": "isolated simulation and hidden native Tk UI; no external requests",
+  "source_sha256": "be766df968b93fbaef8151daa245c39448df316fc928faa2738dab9425b4faeb"
+}

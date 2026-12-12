@@ -1056,7 +1056,7 @@ class Window:
                 else '流量可能直连' if state == 'proxy' else '右键打开菜单' if state == 'paused' else '双击刷新 · 拖动移动')
         failures = [a for a in d.get('attempts', []) if a['error']]
         if failures:
-            hint = '{} · {}'.format(d['source'] if d['ip_ok'] else failures[0]['source'], failures[0]['error'])
+            hint = '{} · {}'.format(failures[0]['source'], failures[0]['error'])
         if d.get('retry_kind') == 'rate' and d.get('retry_seconds', 0):
             hint = '请求限流，{} 秒后继续'.format(d['retry_seconds'])
         if d.get('toast'):
@@ -1078,7 +1078,7 @@ class Window:
         hint_width = max(40, 236 - hint_font.measure(response_text))
         while hint_font.measure(hint) > hint_width and len(hint) > 3:
             hint = hint[:-2] + '…'
-        c.create_text(17,108,text=hint,anchor='w',fill=COLORS['ok'] if d.get('toast') else '#a4adbb',font=(self.sans,9))
+        c.create_text(17,108,text=hint,anchor='w',fill=COLORS['ok'] if d.get('toast') else '#a4adbb',font=(self.sans,9),tags='source-hint')
         c.create_text(263,108,text=response_text,anchor='e',fill='#c3cedd',font=(self.sans,9),tags='response-time')
         c.create_line(16,120,264,120,fill='#373b43')
         pace = 'PAUSED' if d['paused'] else 'retry {}s'.format(d['retry_seconds']) if d.get('retry_seconds', 0) else '{:g}s'.format(args.ip_interval)
@@ -1089,7 +1089,7 @@ class Window:
                       anchor='w',fill='#a4adbb',font=(self.mono,9))
         mode_text = '?' if d.get('mode_stale') else (d.get('mode') or '?').upper()
         c.create_text(17,149,text='IP 于 {} 变化 · {}'.format(d['changed'], mode_text),anchor='w',fill='#778292',font=(self.sans,9))
-        freshness = '上次成功 {}{}'.format(d.get('last_success_time', '—'), ' · 已过期' if d.get('stale') else '')
+        freshness = 'IP 更新 {}{}'.format(d.get('last_success_time', '—'), ' · 已过期' if d.get('stale') else '')
         c.create_text(17,172,text=freshness,anchor='w',fill=COLORS['proxy'] if d.get('stale') else '#a4adbb',font=(self.sans,9))
         # 标题栏由系统绘制，使用国家代码，避免其 Emoji 字体缺字。
         title = '{} [{}]'.format(d['ip'],geo.get('countryCode','')) if state == 'ok' else (

@@ -789,10 +789,12 @@ class Window:
                                         highlightcolor=COLORS['ok'], padx=4, pady=0,
                                         cursor='hand2', takefocus=True)
         self.refresh_button.place(x=224, y=162, width=40, height=20)
-        self.collapse_button = tk.Button(self.c, text='收起', command=lambda: self.set_compact(True),
-                                         font=(self.sans, 9), bg=CARD, fg='#a4adbb',
-                                         activebackground='#38444c', activeforeground='white',
-                                         relief='flat', bd=0, highlightthickness=0, cursor='hand2')
+        self.collapse_button = tk.Button(self.c, text='收起圆球', command=lambda: self.set_compact(True),
+                                         font=(self.sans, 9), bg='#2d4039', fg='#b9f5d8',
+                                         activebackground='#395b49', activeforeground='white',
+                                         relief='flat', bd=0, highlightthickness=1,
+                                         highlightbackground='#4d6a5a', highlightcolor=COLORS['ok'],
+                                         padx=2, pady=0, cursor='hand2', takefocus=True)
         self.icon = self.logo = None
         try:
             self.icon = tk.PhotoImage(file=os.path.join(ASSET_DIR, 'icon-64.png'))
@@ -942,6 +944,8 @@ class Window:
         r.attributes('-topmost', True)
         r.update_idletasks()
         self.shape_window(compact)
+        if not compact:
+            r.focus_set()  # 用户主动展开后，Esc 可以直接返回圆球。
         self.view_serial += 1
         serial, gesture = self.view_serial, self.drag_serial
         def settle():
@@ -953,6 +957,8 @@ class Window:
             r.geometry('{}x{}+{}+{}'.format(w, h, *target))
             r.update_idletasks()
             self.calibrate_position()
+            if not compact:
+                r.focus_set()
             self.later(150, lambda: self.freeze_position() if serial == self.view_serial else None)
         self.later(100, settle)
 
@@ -1072,8 +1078,11 @@ class Window:
         # 小于阈值才视为单击；拖动和右键不会意外展开详情。
         clicked = self.drag is not None and not self.dragged
         self.drag = None
-        if clicked and self.compact:
-            self.set_compact(False)
+        if clicked:
+            if self.compact:
+                self.set_compact(False)
+            elif 8 <= event.y <= 36:
+                self.set_compact(True)  # 详情顶部也可收起，正文仍支持双击刷新。
 
     def paint(self, color=BASE):
         self.root.configure(bg=self.surface if self.compact else color)
@@ -1173,7 +1182,8 @@ class Window:
             self.root.title('ipwatch · ' + NAMES[state] + ' · 点击展开详情')
             return
         self.refresh_button.place(x=224, y=162, width=40, height=20)
-        self.collapse_button.place(x=108, y=13, width=36, height=18)
+        self.collapse_button.place(x=98, y=9, width=64, height=26)
+        self.collapse_button.lift()
         c.create_polygon(16,5,264,5,275,5,275,16,275,172,275,183,264,183,16,183,5,183,5,172,5,16,5,5,
                          smooth=True, fill=CARD, outline='#373b43', tags='panel')
         if self.logo:

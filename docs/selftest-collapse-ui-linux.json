@@ -1,0 +1,16 @@
+{
+  "large_button_visible_and_pointer_events_collapse": true,
+  "header_click_returns_to_orb": true,
+  "escape_returns_after_click_to_expand": true,
+  "eight_pointer_open_close_cycles_without_stacking": true,
+  "collapse_works_while_paused": true,
+  "detail_body_double_click_still_refreshes": true,
+  "collapse_during_alarm_cancels_animation": true,
+  "date": "2026-12-12",
+  "platform": "Linux / native Tk / simulated input events and monitoring data",
+  "network_and_monitor_unchanged": true,
+  "external_requests": 0,
+  "proxy_modified": false,
+  "callbacks_after_close": 0,
+  "source_sha256": "a28c49ae5abf2e727ea391f15acdc29142b41c41ffab89a438f94a96a1d1f267"
+}

@@ -1,0 +1,14 @@
+# 本机配置、运行记录和认证材料不进入仓库
+config.json
+config.json.*
+!config.example.json
+.runtime/
+__pycache__/
+*.py[cod]
+*.log
+.env
+.env.*
+*.pem
+*.key
+*.install-tmp
+.DS_Store

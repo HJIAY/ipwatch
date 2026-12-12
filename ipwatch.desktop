@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=ipwatch
+Comment=Read-only IP, proxy, TUN and Global-mode monitor
+Exec=python3 /ABSOLUTE/PATH/ipwatch/ipwatch.py
+TryExec=python3
+Icon=/ABSOLUTE/PATH/ipwatch/assets/icon-256.png
+Terminal=false
+Categories=Network;
+StartupNotify=false
+StartupWMClass=ipwatch

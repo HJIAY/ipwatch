@@ -85,7 +85,7 @@ def private_write(path, mode='w'):
         raise
 
 
-def save_position(position):
+def save_position(position, compact=None):
     """保留用户已有字段；损坏、只读配置均不覆盖。"""
     temporary = CONFIG_PATH + '.tmp.' + str(os.getpid())
     try:
@@ -97,6 +97,8 @@ def save_position(position):
                 return
             config.update(existing)
         config['window'] = dict(zip(('x', 'y'), position))
+        if compact is not None:
+            config['window']['compact'] = bool(compact)
         with private_write(temporary) as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
         os.replace(temporary, CONFIG_PATH)
@@ -759,14 +761,23 @@ class Window:
         self.origin, self.offset, self.drag, self.last, self.known = None, 0, None, None, None
         self.frame_offset, self.initial_position = (0, 0), None
         self.log_window = None
+        # 首次默认悬浮球；与窗口坐标一起记住用户上次选择的视图。
+        window = read_config().get('window', {})
+        self.compact = not (isinstance(window, dict) and window.get('compact') is False)
+        self.orb_anchor, self.dragged = None, False
+        self.view_serial, self.drag_serial = 0, 0
+        self.shape_backend, self.shaped_windows = None, set()
+        self.surface = BASE
         self.toast, self.toast_until = '', 0
         r = self.root
+        r.withdraw()
         families = {name.lower(): name for name in font.families(r)}
         self.sans = next((families[n.lower()] for n in ('Segoe UI', 'PingFang SC', 'Droid Sans Fallback', 'Noto Sans CJK SC', 'Helvetica', 'Arial')
                           if n.lower() in families), font.nametofont('TkDefaultFont').actual('family'))
         self.mono = next((families[n.lower()] for n in ('Consolas', 'Menlo', 'DejaVu Sans Mono', 'Liberation Mono', 'Courier')
                           if n.lower() in families), self.sans)
-        r.geometry('280x188')
+        r.geometry('56x56' if self.compact else '280x188')
+        r.overrideredirect(self.compact)
         r.resizable(False, False)
         r.configure(bg=BASE)
         r.attributes('-topmost', True)
@@ -781,6 +792,10 @@ class Window:
                                         highlightcolor=COLORS['ok'], padx=4, pady=0,
                                         cursor='hand2', takefocus=True)
         self.refresh_button.place(x=224, y=162, width=40, height=20)
+        self.collapse_button = tk.Button(self.c, text='收起', command=lambda: self.set_compact(True),
+                                         font=(self.sans, 9), bg=CARD, fg='#a4adbb',
+                                         activebackground='#38444c', activeforeground='white',
+                                         relief='flat', bd=0, highlightthickness=0, cursor='hand2')
         self.icon = self.logo = None
         try:
             self.icon = tk.PhotoImage(file=os.path.join(ASSET_DIR, 'icon-64.png'))
@@ -796,14 +811,21 @@ class Window:
         for label, command in (('立即刷新', self.manual_refresh), ('暂停监控', self.toggle_pause),
                                ('复制 IP', self.copy_ip), ('打开日志', self.open_log), ('退出', self.close)):
             self.menu.add_command(label=label, command=command)
+        self.menu.add_separator()
+        self.menu.add_command(label='展开详情', command=lambda: self.set_compact(not self.compact))
         for event in ('<Button-3>', '<Button-2>', '<Control-Button-1>'):
             self.c.bind(event, self.popup)
-        self.c.bind('<Double-Button-1>', lambda e: self.manual_refresh())
+        self.c.bind('<Double-Button-1>', lambda e: self.manual_refresh() if not self.compact else None)
         self.c.bind('<Button-1>', self.start_drag)
         self.c.bind('<B1-Motion>', self.drag_move)
-        self.c.bind('<ButtonRelease-1>', lambda e: setattr(self, 'drag', None))
+        self.c.bind('<ButtonRelease-1>', self.release_drag)
+        r.bind('<Escape>', lambda e: self.set_compact(True))
         r.protocol('WM_DELETE_WINDOW', self.close)
         self.poll()
+        self.configure_surface()
+        r.deiconify()
+        r.update_idletasks()
+        self.shape_window(self.compact)
 
     def manual_refresh(self):
         """按钮、双击及菜单共用；只唤醒后台检查，不在 UI 线程联网。"""
@@ -815,17 +837,127 @@ class Window:
     def restore_position(self):
         r = self.root
         left, top, width, height = r.winfo_vrootx(), r.winfo_vrooty(), r.winfo_vrootwidth(), r.winfo_vrootheight()
-        x, y = left + max(0, width - 300), top + 40
+        x, y = left + max(0, width - (76 if self.compact else 300)), top + 40
         try:
             saved = read_config()['window']
             sx, sy = saved['x'], saved['y']
-            if (type(sx) is int and type(sy) is int and left <= sx <= left + width - 280
-                    and top <= sy <= top + height - 228):
+            w, h = (56, 56) if self.compact else (280, 228)
+            if (type(sx) is int and type(sy) is int and left <= sx <= left + width - w
+                    and top <= sy <= top + height - h):
                 x, y = sx, sy
         except Exception:
             pass
         r.geometry('+{}+{}'.format(x, y))
         return x, y
+
+    def configure_surface(self):
+        """透明仅用于自己的悬浮窗；不支持的平台保留小型深色底。"""
+        self.surface = BASE
+        try:
+            if platform.system() == 'Windows':
+                self.root.attributes('-transparentcolor', BASE if self.compact else '')
+            elif platform.system() == 'Darwin':
+                self.root.attributes('-transparent', self.compact)
+                if self.compact:
+                    self.surface = 'systemTransparent'
+        except self.tk.TclError:
+            self.surface = BASE
+        self.root.configure(bg=self.surface)
+        self.c.configure(bg=self.surface, cursor='hand2' if self.compact else '')
+
+    def shape_window(self, compact):
+        """Linux 用已有 X11 Shape 扩展裁成圆形；缺失时安全退回深色小方底。"""
+        if platform.system() != 'Linux' or self.shape_backend is False:
+            return
+        try:
+            import ctypes as ct
+            if self.shape_backend is None:
+                # Tk 已依赖系统 X11；这里只改变本程序窗口的形状，不引入 Python 包。
+                class Rectangle(ct.Structure):
+                    _fields_ = [('x', ct.c_short), ('y', ct.c_short),
+                                ('width', ct.c_ushort), ('height', ct.c_ushort)]
+                x11, ext = ct.CDLL('libX11.so.6'), ct.CDLL('libXext.so.6')
+                x11.XOpenDisplay.argtypes, x11.XOpenDisplay.restype = [ct.c_char_p], ct.c_void_p
+                x11.XCloseDisplay.argtypes = [ct.c_void_p]
+                x11.XSync.argtypes = [ct.c_void_p, ct.c_int]
+                ext.XShapeQueryExtension.argtypes = [ct.c_void_p, ct.POINTER(ct.c_int), ct.POINTER(ct.c_int)]
+                ext.XShapeCombineRectangles.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_int, ct.c_int,
+                    ct.c_int, ct.POINTER(Rectangle), ct.c_int, ct.c_int, ct.c_int]
+                ext.XShapeCombineMask.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_int, ct.c_int,
+                                                 ct.c_int, ct.c_ulong, ct.c_int]
+                display = x11.XOpenDisplay(None)
+                if not display:
+                    self.shape_backend = False
+                    return
+                event, error = ct.c_int(), ct.c_int()
+                if not ext.XShapeQueryExtension(display, ct.byref(event), ct.byref(error)):
+                    x11.XCloseDisplay(display)
+                    self.shape_backend = False
+                    return
+                self.shape_backend = x11, ext, display, Rectangle
+            x11, ext, display, Rectangle = self.shape_backend
+            if compact:
+                self.root.update_idletasks()
+                windows = {self.root.winfo_id(), int(str(self.root.tk.call('wm', 'frame', self.root._w)), 0)}
+                rows = []
+                for y in range(2, 54):
+                    half = int((26 ** 2 - (y + .5 - 28) ** 2) ** .5)
+                    rows.append(Rectangle(28 - half, y, 2 * half, 1))
+                rectangles = (Rectangle * len(rows))(*rows)
+                for window in windows:
+                    if window:
+                        ext.XShapeCombineRectangles(display, window, 0, 0, 0, rectangles, len(rows), 0, 0)
+                        self.shaped_windows.add(window)
+            else:
+                # 在撤掉无边框前恢复默认形状，避免详情卡片仍被圆形区域裁掉。
+                for window in self.shaped_windows:
+                    ext.XShapeCombineMask(display, window, 0, 0, 0, 0, 0)
+                self.shaped_windows.clear()
+            x11.XSync(display, False)
+        except (OSError, AttributeError, ValueError, self.tk.TclError):
+            self.shape_backend = False
+
+    def set_compact(self, compact):
+        """只切换呈现方式；复用同一个 Monitor，不启动线程、不发起刷新。"""
+        if self.closed or self.compact == compact:
+            return
+        self.freeze_position()
+        position = self.cancel_animation()
+        self.shape_window(False)
+        if compact:
+            position = self.orb_anchor or position
+        else:
+            self.orb_anchor = position
+        self.compact = compact
+        w, h = (56, 56) if compact else (280, 188)
+        r = self.root
+        left, top = r.winfo_vrootx(), r.winfo_vrooty()
+        right, bottom = left + r.winfo_vrootwidth(), top + r.winfo_vrootheight()
+        x = max(left, min(position[0], right - w - 8))
+        y = max(top, min(position[1], bottom - h - (8 if compact else 40)))
+        self.frame_offset, self.initial_position = (0, 0), (x, y)
+        r.withdraw()
+        r.overrideredirect(compact)
+        r.geometry('{}x{}+{}+{}'.format(w, h, x, y))
+        self.configure_surface()
+        self.draw(self.last or self.monitor.snapshot())
+        r.deiconify()
+        r.attributes('-topmost', True)
+        r.update_idletasks()
+        self.shape_window(compact)
+        self.view_serial += 1
+        serial, gesture = self.view_serial, self.drag_serial
+        def settle():
+            # 部分窗口管理器会延迟回写旧位置；仅校准本次切换，不能覆盖用户拖动。
+            if serial != self.view_serial:
+                return
+            target = self.origin if gesture != self.drag_serial and self.origin else (x, y)
+            self.initial_position = target
+            r.geometry('{}x{}+{}+{}'.format(w, h, *target))
+            r.update_idletasks()
+            self.calibrate_position()
+            self.later(150, lambda: self.freeze_position() if serial == self.view_serial else None)
+        self.later(100, settle)
 
     def calibrate_position(self):
         # 某些窗口管理器以内容区坐标报告位置，却以外框坐标接受 geometry。
@@ -857,6 +989,7 @@ class Window:
         old = not data['ip_ok'] or data_stale(data, self.monitor.args.ip_interval)
         self.menu.entryconfigure(2, state='normal' if valid_ip(data['ip']) else 'disabled',
                                  label='复制 IP（上次成功）' if old else '复制 IP')
+        self.menu.entryconfigure(6, label='展开详情' if self.compact else '收起为悬浮球')
         try:
             self.menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -924,16 +1057,31 @@ class Window:
     def drag_move(self, event):
         if self.drag:
             x, y, wx, wy = self.drag
+            if not self.dragged and max(abs(event.x_root - x), abs(event.y_root - y)) < 5:
+                return
+            self.dragged = True
             self.origin, self.offset = (wx + event.x_root - x, wy + event.y_root - y), 0
             self.root.geometry('+{}+{}'.format(*self.origin))
+            if not self.compact:
+                self.orb_anchor = self.origin
 
     def start_drag(self, event):
         self.freeze_position()
+        self.drag_serial += 1
+        self.dragged = False
         self.drag = (event.x_root, event.y_root, *self.position())
 
+    def release_drag(self, event):
+        # 小于阈值才视为单击；拖动和右键不会意外展开详情。
+        clicked = self.drag is not None and not self.dragged
+        self.drag = None
+        if clicked and self.compact:
+            self.set_compact(False)
+
     def paint(self, color=BASE):
-        self.root.configure(bg=color)
-        self.c.configure(bg=color)
+        self.root.configure(bg=self.surface if self.compact else color)
+        self.c.configure(bg=self.surface if self.compact else color)
+        self.c.itemconfigure('orb-core', fill=CARD if color == BASE else color)
         self.c.itemconfigure('panel', fill=CARD if color == BASE else color)
 
     def symbol(self, value, x, y, size, color, tag):
@@ -975,7 +1123,10 @@ class Window:
     def set_face(self, value, color=None):
         self.face_value = value
         color = color or COLORS[self.last['state'] if self.last else 'unknown']
-        self.symbol(value, 184, 22, 14, color, 'face')
+        if self.compact:
+            self.symbol('✅' if value == '●' else value, 28, 28, 21, color, 'face')
+        else:
+            self.symbol(value, 184, 22, 14, color, 'face')
 
     def cancel_animation(self):
         for job in tuple(self.anim):
@@ -1016,6 +1167,16 @@ class Window:
                                       cursor='arrow' if d['paused'] else 'hand2')
         color, geo = COLORS[state], d['geo']
         c.delete('all')
+        if self.compact:
+            self.refresh_button.place_forget()
+            self.collapse_button.place_forget()
+            c.create_oval(2,2,54,54,fill='#171b22',outline='#404854',width=1)
+            c.create_oval(7,7,49,49,fill=CARD,outline=color,width=2,tags='orb-core')
+            self.set_face(FACES[state], color)
+            self.root.title('ipwatch · ' + NAMES[state] + ' · 点击展开详情')
+            return
+        self.refresh_button.place(x=224, y=162, width=40, height=20)
+        self.collapse_button.place(x=108, y=13, width=36, height=18)
         c.create_polygon(16,5,264,5,275,5,275,16,275,172,275,183,264,183,16,183,5,183,5,172,5,16,5,5,
                          smooth=True, fill=CARD, outline='#373b43', tags='panel')
         if self.logo:
@@ -1127,8 +1288,12 @@ class Window:
             self.root.after_cancel(job)
         self.jobs.clear()
         self.monitor.close()
-        save_position(position)
+        save_position(position, self.compact)
         self.root.destroy()
+        if self.shape_backend:
+            x11, _, display, _ = self.shape_backend
+            x11.XCloseDisplay(display)
+            self.shape_backend = False
 
 
 def parse_args(argv=None):

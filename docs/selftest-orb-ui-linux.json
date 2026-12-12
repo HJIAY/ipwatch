@@ -1,0 +1,17 @@
+{
+  "default_orb_circular_56px": true,
+  "click_opens_full_details_without_refresh": true,
+  "drag_does_not_expand": true,
+  "edge_expansion_clamped_and_anchor_restored": true,
+  "rapid_view_switches_and_user_drag_override": true,
+  "status_colors_and_animation_cancellation": true,
+  "pause_and_manual_refresh_preserved": true,
+  "view_memory_and_close_during_animation": true,
+  "network_and_monitor_unchanged": true,
+  "external_requests": 0,
+  "proxy_modified": false,
+  "source_sha256": "649ffcbcdfe3022da647ed91ffa0efb31fbdf077ea75a55132f02927db051f9f",
+  "date": "2026-12-12",
+  "platform": "Linux / native Tk with X11 Shape; mock monitoring data",
+  "existing_unit_tests_passed": 33
+}

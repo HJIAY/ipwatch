@@ -1,0 +1,11 @@
+{
+  "legacy_expanded_config_starts_as_circular_orb": true,
+  "closing_details_saves_only_position": true,
+  "reopening_after_details_still_starts_as_orb": true,
+  "date": "2026-12-12",
+  "platform": "Linux / native Tk / isolated configuration",
+  "network_and_monitor_unchanged": true,
+  "external_requests": 0,
+  "proxy_modified": false,
+  "source_sha256": "ce8a2f017efe33f21c875cf166488d7379d43b3b0c9b35c3c1f67e00d3021535"
+}

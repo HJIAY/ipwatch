@@ -85,7 +85,7 @@ def private_write(path, mode='w'):
         raise
 
 
-def save_position(position, compact=None):
+def save_position(position):
     """保留用户已有字段；损坏、只读配置均不覆盖。"""
     temporary = CONFIG_PATH + '.tmp.' + str(os.getpid())
     try:
@@ -97,8 +97,6 @@ def save_position(position, compact=None):
                 return
             config.update(existing)
         config['window'] = dict(zip(('x', 'y'), position))
-        if compact is not None:
-            config['window']['compact'] = bool(compact)
         with private_write(temporary) as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
         os.replace(temporary, CONFIG_PATH)
@@ -761,9 +759,8 @@ class Window:
         self.origin, self.offset, self.drag, self.last, self.known = None, 0, None, None, None
         self.frame_offset, self.initial_position = (0, 0), None
         self.log_window = None
-        # 首次默认悬浮球；与窗口坐标一起记住用户上次选择的视图。
-        window = read_config().get('window', {})
-        self.compact = not (isinstance(window, dict) and window.get('compact') is False)
+        # 每次启动都先显示悬浮球；旧配置中的详情视图不能覆盖这个默认行为。
+        self.compact = True
         self.orb_anchor, self.dragged = None, False
         self.view_serial, self.drag_serial = 0, 0
         self.shape_backend, self.shaped_windows = None, set()
@@ -1288,7 +1285,7 @@ class Window:
             self.root.after_cancel(job)
         self.jobs.clear()
         self.monitor.close()
-        save_position(position, self.compact)
+        save_position(position)
         self.root.destroy()
         if self.shape_backend:
             x11, _, display, _ = self.shape_backend
